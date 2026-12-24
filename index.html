@@ -106,8 +106,9 @@ dialog h2{font-size:17px;margin-bottom:12px}dialog .o{display:flex;width:100%;al
 </style>
 <section class="full" id="full" hidden aria-label="Großer Player"><button class="ib cls" id="fcl" data-a="full" aria-label="Schließen"></button>
 <div class="cd"><canvas></canvas><div class="disc"></div></div>
-<div><div id="fcv"></div><h1 id="ft"></h1><p id="fa" style="font-weight:600;font-size:18px;margin-top:6px"></p><div class="sk"><span data-cur>0:00</span><input type="range" id="seek2" class="seek" min="0" max="1000" value="0" aria-label="Position"><span data-dur>0:00</span></div><div class="ctl" data-ctl></div><div class="que" id="que"></div></div></section>
+<div><div id="fcv"></div><h1 id="ft"></h1><p id="fa" style="font-weight:600;font-size:18px;margin-top:6px"></p><div class="sk"><span data-cur>0:00</span><input type="range" id="seek2" class="seek" min="0" max="1000" value="0" aria-label="Position"><span data-dur>0:00</span></div><div class="ctl" data-ctl></div><button class="pill gh" id="out" data-a="devs" style="margin-bottom:16px" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9zm12-1.500v9a5 5 0 0 0 0-9z"/></svg><span class="cut"></span></button><div class="que" id="que"></div></div></section>
 <dialog id="dlg" aria-label="Song-Menü"></dialog>
+<dialog id="devs" aria-label="Ausgabegerät"></dialog>
 <dialog id="wake" aria-label="Spotify öffnen"><h2>Öffne kurz Spotify</h2><p style="margin-bottom:14px">Kroma spielt am Handy über die Spotify-App. Öffne sie, starte dort kurz einen Song und komm dann hierher zurück.</p><a class="pill ac" href="spotify:" data-a="wclose">Spotify öffnen</a> <button class="pill" data-a="wclose">Schließen</button></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <style>.card .cv{width:100%}img.cv{object-fit:cover;background:var(--up);border-radius:4px}.now #bcv{flex:none}.now #bcv .cv{color:inherit}.card.rd .cv{border-radius:50%}.row.no{opacity:.45}a.al:hover{text-decoration:underline}
@@ -171,10 +172,20 @@ function apply(s){busy=false;if(!s){st.on=false;st.live=false;return sync()}
    Object.assign(st,{on:!s.paused,pos:s.position/1000,ts:performance.now(),dur:s.duration/1000,shuf:s.shuffle,rep:s.repeat_mode});if(was!==st.cur?.u){checkLikes([st.cur.u]);tint();if(!$('#full').hidden)queue()}sync()}
 /* Am Handy: Kroma steuert die Spotify-App, sie spielt den Ton */
 let pt=0;const soon=(t=500)=>{clearTimeout(pt);pt=setTimeout(poll,t)};
-async function poll(){clearTimeout(pt);if(document.hidden)return;try{const j=await api('/me/player');if(j?.item){dev=j.device?.id||dev;apply({paused:!j.is_playing,position:j.progress_ms||0,duration:j.item.duration_ms,shuffle:j.shuffle_state,repeat_mode:{off:0,context:1,track:2}[j.repeat_state]||0,track_window:{current_track:j.item}})}else if(!busy){dev='';apply(null)}}catch{}soon(st.on?3000:6000)}
-async function findDev(){const j=await api('/me/player/devices'),a=(j?.devices||[]).filter(d=>d.id&&!d.is_restricted);dev=(a.find(d=>d.type==='Smartphone')||a.find(d=>d.is_active)||a[0])?.id||'';return dev}
-function remote(){const c=(p,m='PUT')=>act(()=>api('/me/player/'+p,m)).then(()=>soon());P={activateElement(){},disconnect(){},setVolume(){},pause:()=>c('pause'),togglePlay(){const on=st.on;st.pos=pos();st.ts=performance.now();st.on=!on;sync();return c(on?'pause':'play')},nextTrack:()=>c('next','POST'),previousTrack:()=>c('previous','POST'),seek:ms=>c('seek?position_ms='+Math.round(ms))};
- document.addEventListener('visibilitychange',()=>document.hidden||poll());poll()}
+async function poll(){clearTimeout(pt);if(document.hidden)return;try{const j=await api('/me/player');if(j?.item){here=j.device||null;dev=here?.id||dev;apply({paused:!j.is_playing,position:j.progress_ms||0,duration:j.item.duration_ms,shuffle:j.shuffle_state,repeat_mode:{off:0,context:1,track:2}[j.repeat_state]||0,track_window:{current_track:j.item}})}else if(!busy){dev='';apply(null)}}catch{}soon(st.on?3000:6000)}
+let W=null,wdev='',pick='',here=null,devs=[];
+const isPhone=d=>d&&(d.type==='Smartphone'||d.type==='Tablet'||d.id===wdev);
+async function loadDevs(){const j=await api('/me/player/devices');devs=(j?.devices||[]).filter(d=>d.id&&!d.is_restricted);if(wdev&&!devs.some(d=>d.id===wdev))devs.push({id:wdev,name:'Kroma',type:'Web'});return devs}
+/* Reihenfolge: selbst gewaehlt, Spotify-App am Handy, Kroma selbst. Nie ungefragt der PC. */
+async function findDev(){const a=await loadDevs();dev=(a.find(d=>d.id===pick)||a.find(d=>d.type==='Smartphone'||d.type==='Tablet')||a.find(d=>d.id===wdev))?.id||'';return dev}
+const devName=d=>d.id===wdev?'Direkt in Kroma':d.type==='Smartphone'?'Spotify-App: '+d.name:d.name;
+async function showDevs(){const d=$('#devs');d.innerHTML='<h2>Wo soll die Musik spielen?</h2><p class="note">Sucht Geräte …</p>';d.showModal();try{await loadDevs()}catch(e){d.close();return say(why(e))}
+ d.innerHTML='<h2>Wo soll die Musik spielen?</h2>'+devs.map(x=>`<button class="o" data-a="dev" data-v="${esc(x.id)}">${I(x.id===here?.id?'vol':'play')}<span>${esc(devName(x))}${x.id===here?.id?', läuft hier':''}${x.volume_percent===0?' (Lautstärke steht auf 0)':''}</span></button>`).join('')+(devs.some(x=>x.type==='Smartphone')?'':'<p class="note" style="margin:10px 0">Die Spotify-App fehlt? Öffne sie, starte dort kurz einen Song und komm zurück.</p><a class="pill ac" href="spotify:">Spotify öffnen</a> <button class="pill" data-a="devs">Neu suchen</button>')+'<button class="o" data-a="devclose" style="justify-content:center;margin-top:8px">Schließen</button>'}
+function remote(){const c=(p,m='PUT')=>act(()=>api('/me/player/'+p,m)).then(()=>soon());P={activateElement(){W?.activateElement()},disconnect(){W?.disconnect()},setVolume(){},pause:()=>c('pause'),togglePlay(){W?.activateElement();if(st.on){st.pos=pos();st.on=false;sync();return c('pause')}
+  return act(async()=>{const old=here?.id;busy=true;sync();if(!await findDev()){busy=false;sync();return $('#wake').showModal()}if(dev!==old)await api('/me/player','PUT',{device_ids:[dev],play:true});else await api('/me/player/play?device_id='+encodeURIComponent(dev),'PUT');busy=false;soon(900)})},nextTrack:()=>c('next','POST'),previousTrack:()=>c('previous','POST'),seek:ms=>c('seek?position_ms='+Math.round(ms))};
+ document.addEventListener('visibilitychange',()=>document.hidden||poll());poll();
+ window.onSpotifyWebPlaybackSDKReady=()=>{const w=new Spotify.Player({name:'Kroma am Handy',volume:1,getOAuthToken:cb=>access().then(cb,()=>{})});w.addListener('ready',e=>{W=w;wdev=e.device_id});w.addListener('not_ready',()=>{wdev=''});w.addListener('player_state_changed',()=>soon(300));w.addListener('autoplay_failed',()=>say('Tippe noch einmal auf Play.'));w.addListener('playback_error',()=>say('Dieser Song lässt sich gerade nicht abspielen.'));for(const x of['initialization_error','authentication_error','account_error'])w.addListener(x,()=>{wdev='';W=null});w.connect()};
+ const s=document.createElement('script');s.src='https://sdk.scdn.co/spotify-player.js';document.body.append(s)}
 function boot(){if(PHONE)return remote();window.onSpotifyWebPlaybackSDKReady=()=>{P=new Spotify.Player({name:'Kroma',volume:vol(),getOAuthToken:cb=>access().then(cb,()=>{})});
   P.addListener('ready',e=>{dev=e.device_id;sync()});P.addListener('not_ready',()=>{dev='';sync()});
   P.addListener('player_state_changed',apply);
@@ -187,9 +198,9 @@ function boot(){if(PHONE)return remote();window.onSpotifyWebPlaybackSDKReady=()=
 const vol=()=>(D.vol/100)**1.6;
 const act=async f=>{try{return await f()}catch(e){busy=false;sync();say(why(e))}};
 /* o: {ctx} Playlist/Album/Künstler oder {us} Liste; u = Startsong */
-const play=o=>act(async()=>{if(PHONE&&!st.live&&!await findDev()){$('#wake').showModal();return}if(!dev)return say(P?'Der Player verbindet sich noch. Gleich noch einmal versuchen.':'Der Player lädt noch.');P.activateElement();busy=true;sync();
+const play=o=>act(async()=>{const old=here?.id;P?.activateElement();if(PHONE&&!await findDev()){$('#wake').showModal();return}if(!dev)return say(P?'Der Player verbindet sich noch. Gleich noch einmal versuchen.':'Der Player lädt noch.');P.activateElement();busy=true;sync();
  const q='?device_id='+encodeURIComponent(dev);
- if(!st.live){await api('/me/player','PUT',{device_ids:[dev],play:false}).catch(()=>{});await wait(500)}
+ if(!st.live||PHONE&&dev!==old){await api('/me/player','PUT',{device_ids:[dev],play:false}).catch(()=>{});await wait(500)}
  if(o.shuf!==undefined)await api(`/me/player/shuffle${q}&state=${o.shuf}`,'PUT').catch(()=>{});
  let b;if(o.ctx)b={context_uri:o.ctx,...(o.u?{offset:{uri:o.u}}:{})};else{const i=Math.max(0,o.us.indexOf(o.u)),a=Math.max(0,i-20);b={uris:o.us.slice(a,a+100),offset:{position:i-a}}}
  for(let n=0;;n++)try{await api('/me/player/play'+q,'PUT',b);break}catch(e){if(e.status!==404||n>1)throw e;await wait(900)}
@@ -244,9 +255,9 @@ function hearts(){$$('.row').forEach(e=>{const l=!!liked.get(e.dataset.id),b=e.q
 let bc=null;
 function sync(){const s=st.cur,p=st.on;document.body.classList.toggle('playing',p);const ic=I(busy?'spin':p?'pause':'play'),lb=p?'Pause':'Abspielen',t=s?.t||'Kein Song gewählt';
  if(bc!==(s?.s||'')){bc=s?.s||'';$('#bcv').innerHTML=img(bc,300);$('#fcv').innerHTML=img(s?.b||'',300)}
- $('#bt').textContent=$('#ft').textContent=t;$('#ba').textContent=s?.a||(dev||PHONE?'Bereit':'Player verbindet sich');$('#fa').textContent=s?[s.a,s.al].filter(Boolean).join(', '):'';$('#blk').hidden=!s;hearts();$('#mute').innerHTML=I(D.vol?'vol':'mut');
+ $('#bt').textContent=$('#ft').textContent=t;$('#ba').textContent=s?.a||(dev||PHONE?'Bereit':'Player verbindet sich');$('#fa').textContent=s?[s.a,s.al].filter(Boolean).join(', '):'';$('#blk').hidden=!s;$('#out').hidden=!PHONE;$('#out span').textContent=here?.name?'Ton: '+(here.id===wdev?'Kroma':here.name):'Ton auswählen';hearts();$('#mute').innerHTML=I(D.vol?'vol':'mut');
  $$('[data-ctl]').forEach(e=>{const f=document.activeElement?.dataset?.a,was=e.contains(document.activeElement);e.innerHTML=`<button class="ib x ${st.shuf?'on':''}" data-a="shuf" aria-label="Zufall" aria-pressed="${st.shuf}">${I('shuf')}</button><button class="ib x" data-a="prev" aria-label="Zurück">${I('prev')}</button><button class="pp ${busy?'load':''}" data-a="toggle" aria-label="${lb}">${ic}</button><button class="ib" data-a="next" aria-label="Weiter">${I('next')}</button><button class="ib x ${st.rep?'on':''}" data-a="rep" aria-label="Wiederholen: ${['aus','alle','ein Song'][st.rep]}" style="position:relative">${I('rep')}${st.rep===2?'<b style="position:absolute;font-size:13px;right:5px;top:3px">1</b>':''}</button>`;if(was)e.querySelector(`[data-a="${f}"]`)?.focus()});
- if($('#ht')){$('#ht').textContent=s?t:'Such dir einen Song';$('#ha').textContent=s?.a||'';$('#hs').textContent=p?'Läuft gerade':busy?'Wird geladen':dev||PHONE?'Bereit zum Abspielen':'Player verbindet sich';$('#hp').innerHTML=ic+lb;$('#hp').hidden=!s}
+ if($('#ht')){$('#ht').textContent=s?t:'Such dir einen Song';$('#ha').textContent=s?.a||'';$('#hs').textContent=p?'Läuft gerade'+(PHONE&&here?.name?' auf '+(here.id===wdev?'Kroma':here.name):''):busy?'Wird geladen':dev||PHONE?'Bereit zum Abspielen':'Player verbindet sich';$('#hp').innerHTML=ic+lb;$('#hp').hidden=!s}
  $$('.row').forEach(e=>{const c=isCur(e.dataset.id);e.classList.toggle('cur',c);e.querySelector('.n svg').outerHTML=I(c&&p?'pause':'play')});
  document.title=p&&s?`${s.t} · Kroma`:'Kroma';time()}
 const drawQ=()=>$('#que').innerHTML='<h2>Als Nächstes</h2>'+(Q.map(t=>`<div><button data-a="jump" data-v="${esc(t.u)}">${img(t.s)}<span><b class="cut">${esc(t.t)}</b><small class="cut">${esc(t.a)}</small></span></button></div>`).join('')||'<p class="note" style="padding:6px">Die Warteschlange ist leer.</p>');
@@ -274,7 +285,7 @@ addto(b){const p=mineP.find(x=>x.id===b.dataset.v),u=sel;$('#dlg').close();act(a
 unpl(){const p=L.pl,u=sel,i=L.us.indexOf(u);$('#dlg').close();act(async()=>{await api(`/playlists/${p.id}/items`,'DELETE',{items:[{uri:u}]});draw(1);say('Entfernt',()=>api(`/playlists/${p.id}/items`,'POST',{uris:[u],position:i}))})},
 delpl(){const p=L.p;act(async()=>{await lib(p.uri,'DELETE');mineP=mineP.filter(x=>x.id!==p.id);location.hash='bibliothek';say(`„${p.name}“ entfernt`,()=>lib(p.uri,'PUT').then(loadLists))})},
 folpl(){const p=L.p;act(async()=>{await lib(p.uri,'PUT');mineP.unshift(p);draw(1);say('Gemerkt')})},
-undo(){const f=undo;undo=null;$('#toast').hidden=true;act(async()=>{await f?.();await wait(400);draw(1)})},dclose:()=>$('#dlg').close(),wclose:()=>$('#wake').close(),retry:()=>draw(),
+undo(){const f=undo;undo=null;$('#toast').hidden=true;act(async()=>{await f?.();await wait(400);draw(1)})},dclose:()=>$('#dlg').close(),wclose:()=>$('#wake').close(),devs(){$('#devs').close();showDevs()},devclose:()=>$('#devs').close(),dev(b){pick=dev=b.dataset.v;W?.activateElement();$('#devs').close();act(async()=>{await api('/me/player','PUT',{device_ids:[pick],play:st.on||undefined});say('Musik spielt jetzt: '+devName(devs.find(d=>d.id===pick)));soon(900)})},retry:()=>draw(),
 loadmore(b){b.disabled=true;b.textContent='Lädt …';const k=nr,n=L.us.length;act(async()=>{const a=await L.more();if(k!==nr)return;L.us.push(...a.map(s=>s.u));$('#rows').insertAdjacentHTML('beforeend',rows(a,n));checkLikes(a.map(s=>s.u))}).finally(()=>{if(k===nr){b.disabled=false;b.textContent='Mehr laden';if(!L.more)b.remove()}})},
 mute(){A.v=D.vol||A.v||80;D.vol=D.vol?0:A.v;$('#vol').value=D.vol;P?.setVolume(vol());save();fill();sync()},
 mode(b){D.mode=b.dataset.v;if(D.mode==='fest')D.hue=Math.round(hue)%360;save();tint();draw(1)},
@@ -290,7 +301,7 @@ document.addEventListener('input',e=>{const t=e.target;if(t.type==='range')t.sty
  else if(t.id==='speed'){D.speed=+t.value;t.nextElementSibling.textContent=t.value+' %';save()}else if(t.id==='hue'){D.hue=+t.value;save()}
  else if(t.id==='q'){find=t.value;clearTimeout(qt);qt=setTimeout(async()=>{const f=find,k=nr;let h;try{h=await results()}catch(x){h=`<div class="empty">${esc(why(x))}</div>`}if(f!==find||k!==nr||!$('#res'))return;$('#res').innerHTML=h;sync();checkLikes(L.us)},350)}});
 document.addEventListener('change',e=>{const t=e.target;if(t.classList.contains('seek')){drag=false;seekTo(t.value/1000)}if(t.id==='plname'&&L.pl){const name=t.value.trim()||L.pl.name,p=L.pl;t.value=name;act(async()=>{await api('/playlists/'+p.id,'PUT',{name});p.name=name;const m=mineP.find(x=>x.id===p.id);if(m)m.name=name;nav();say('Name geändert')})}});
-document.addEventListener('keydown',e=>{if(e.target.id==='cid'&&e.key==='Enter')return A.login();if(e.key==='Escape'&&!$('#full').hidden&&!$('#dlg').open)return A.full();if(e.ctrlKey||e.metaKey||e.altKey||$('#dlg').open||e.target.matches('input,select'))return;const k=e.key.toLowerCase();
+document.addEventListener('keydown',e=>{if(e.target.id==='cid'&&e.key==='Enter')return A.login();if(e.key==='Escape'&&!$('#full').hidden&&!$('dialog[open]'))return A.full();if(e.ctrlKey||e.metaKey||e.altKey||$('dialog[open]')||e.target.matches('input,select'))return;const k=e.key.toLowerCase();
  if(k===' '&&!e.target.closest('button,a')){e.preventDefault();toggle()}else if(k==='arrowright'&&st.live)seekTo(Math.min(1,(pos()+5)/st.dur));else if(k==='arrowleft'&&st.live)seekTo(Math.max(0,(pos()-5)/st.dur));else if(k==='n')A.next();else if(k==='p')A.prev();else if(k==='l')A.likecur()});
 
 /* ---------- Chroma ---------- */
